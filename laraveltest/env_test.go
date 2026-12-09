@@ -22,7 +22,9 @@ func TestNewReadsDotenvAndPrefersEnvTestingWithEnvOverrides(t *testing.T) {
 	}
 	t.Chdir(dir)
 
-	// Without overrides, .env values take effect while APP_ENV is set to testing.
+	// Without overrides, .env values take effect while APP_ENV is set to testing,
+	// except that the testing defaults replace .env's BCRYPT_ROUNDS and
+	// SESSION_DRIVER.
 	base := laraveltest.New(t, alerting())
 	cfg := config.From(base.Context())
 	if cfg.App.Name != "Acme" {
@@ -34,15 +36,24 @@ func TestNewReadsDotenvAndPrefersEnvTestingWithEnvOverrides(t *testing.T) {
 	if cfg.App.Key != key {
 		t.Errorf("App.Key = %q, want %q", cfg.App.Key, key)
 	}
-	if cfg.Hashing.Rounds != 12 {
-		t.Errorf("Hashing.Rounds = %d, want 12", cfg.Hashing.Rounds)
+	if cfg.Hashing.Rounds != 4 {
+		t.Errorf("Hashing.Rounds = %d, want the testing default 4 instead of .env's 12", cfg.Hashing.Rounds)
 	}
-	if cfg.Session.Driver != "cookie" {
-		t.Errorf("Session.Driver = %q, want cookie", cfg.Session.Driver)
+	if cfg.Session.Driver != "memory" {
+		t.Errorf("Session.Driver = %q, want the testing default memory instead of .env's cookie", cfg.Session.Driver)
 	}
 	if got := servicesFrom(base.Context()).Alerts.URL; got != "https://hooks.example.com/dotenv" {
 		t.Errorf("Alerts.URL = %q, want https://hooks.example.com/dotenv", got)
 	}
+
+	// The process environment replaces the testing defaults.
+	t.Run("process environment", func(t *testing.T) {
+		t.Setenv("BCRYPT_ROUNDS", "6")
+		exported := laraveltest.New(t, alerting())
+		if got := config.From(exported.Context()).Hashing.Rounds; got != 6 {
+			t.Errorf("Hashing.Rounds = %d, want 6 from the process environment", got)
+		}
+	})
 
 	// Multiple laraveltest.Env options layer in order on top of .env for both
 	// framework configuration and application services.
@@ -50,8 +61,8 @@ func TestNewReadsDotenvAndPrefersEnvTestingWithEnvOverrides(t *testing.T) {
 		t,
 		alerting(),
 		laraveltest.Env(map[string]string{
-			"BCRYPT_ROUNDS":  "4",
-			"SESSION_DRIVER": "memory",
+			"BCRYPT_ROUNDS":  "10",
+			"SESSION_DRIVER": "cookie",
 			"APP_DEBUG":      "true",
 			"ALERTS_TRIES":   "3",
 		}),
@@ -60,11 +71,11 @@ func TestNewReadsDotenvAndPrefersEnvTestingWithEnvOverrides(t *testing.T) {
 		}),
 	)
 	cfg = config.From(layered.Context())
-	if cfg.Hashing.Rounds != 4 {
-		t.Errorf("Hashing.Rounds = %d, want 4", cfg.Hashing.Rounds)
+	if cfg.Hashing.Rounds != 10 {
+		t.Errorf("Hashing.Rounds = %d, want 10", cfg.Hashing.Rounds)
 	}
-	if cfg.Session.Driver != "memory" {
-		t.Errorf("Session.Driver = %q, want memory", cfg.Session.Driver)
+	if cfg.Session.Driver != "cookie" {
+		t.Errorf("Session.Driver = %q, want cookie", cfg.Session.Driver)
 	}
 	if cfg.App.Debug {
 		t.Error("App.Debug = true, want false from the later Env option")
@@ -73,9 +84,9 @@ func TestNewReadsDotenvAndPrefersEnvTestingWithEnvOverrides(t *testing.T) {
 		t.Errorf("Alerts = %+v, want URL from .env and Tries 3 from the earlier Env option", got)
 	}
 
-	// When .env.testing exists, it replaces .env, and blank APP_KEY= falls back
-	// to a fresh generated key.
-	envTesting := "APP_NAME=Acme Testing\nAPP_KEY=\nALERTS_URL=https://hooks.example.com/testing\n"
+	// When .env.testing exists, it replaces .env and the testing defaults, and
+	// blank APP_KEY= falls back to a fresh generated key.
+	envTesting := "APP_NAME=Acme Testing\nAPP_KEY=\nCACHE_STORE=discard\nALERTS_URL=https://hooks.example.com/testing\n"
 	if err := os.WriteFile(filepath.Join(dir, ".env.testing"), []byte(envTesting), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +99,10 @@ func TestNewReadsDotenvAndPrefersEnvTestingWithEnvOverrides(t *testing.T) {
 		t.Errorf("App.Key = %q, want a fresh key distinct from .env's", cfg.App.Key)
 	}
 	if cfg.Hashing.Rounds != 4 {
-		t.Errorf("Hashing.Rounds = %d, want fallback 4", cfg.Hashing.Rounds)
+		t.Errorf("Hashing.Rounds = %d, want the testing default 4", cfg.Hashing.Rounds)
+	}
+	if cfg.Cache.Store != "discard" {
+		t.Errorf("Cache.Store = %q, want discard from .env.testing", cfg.Cache.Store)
 	}
 	if got := servicesFrom(fromTesting.Context()).Alerts.URL; got != "https://hooks.example.com/testing" {
 		t.Errorf("Alerts.URL = %q, want https://hooks.example.com/testing", got)

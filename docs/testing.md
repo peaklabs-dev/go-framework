@@ -80,26 +80,7 @@ import (
 )
 
 func New(t testing.TB, with ...laraveltest.Option) *laraveltest.Client {
-	with = append([]laraveltest.Option{
-		laraveltest.Env(map[string]string{
-			"APP_ENV":              "testing",
-			"APP_DEBUG":            "true",
-			"BCRYPT_ROUNDS":        "4",
-			"BROADCAST_CONNECTION": "discard",
-			"CACHE_STORE":          "memory",
-			"FEATURE_STORE":        "memory",
-			"INERTIA_SSR":          "false",
-			"MAIL_MAILER":          "log",
-			"OTEL_SDK_DISABLED":    "true",
-			"QUEUE_CONNECTION":     "sync",
-			"SESSION_DRIVER":       "memory",
-			"SMS_SENDER":           "log",
-			"WORKFLOW_STORE":       "memory",
-		}),
-		laraveltest.RefreshDatabase,
-	}, with...)
-
-	return laraveltest.New(t, bootstrap.Options(), with...)
+	return laraveltest.New(t, bootstrap.Options(), append([]laraveltest.Option{laraveltest.RefreshDatabase}, with...)...)
 }
 ```
 
@@ -143,13 +124,37 @@ The application under test logs to the test, so a failing test shows each reques
 <a name="configuring-your-tests"></a>
 ## Configuring your tests
 
-`laraveltest.New` reads your `.env` file (with variables set in your shell taking precedence), sets `APP_ENV` to `testing`, and applies the overrides passed with `laraveltest.Env` in `tests/tests.go`. Any variable in `.env` that `tests/tests.go` doesn't override, including `DATABASE_URL` or your application's own API keys, takes effect as usual.
+`laraveltest.New` reads your `.env` file (with variables set in your shell taking precedence) and sets `APP_ENV` to `testing`. Any variable in `.env` that isn't a testing default, including `DATABASE_URL` or your application's own API keys, takes effect as usual. If `APP_KEY` is missing or empty (for example, in CI without a `.env` file), `laraveltest.New` fills in a fresh one.
 
-If a variable in `.env` is missing or empty (for example, `APP_KEY` in CI without a `.env` file), `laraveltest.New` fills in a fresh `APP_KEY` and the same fast, in-memory fallbacks that `tests/tests.go` sets so your tests still run.
+So that your tests stay fast and never reach a real service, `laraveltest.New` applies these testing defaults in place of the values in `.env`, as Laravel's `phpunit.xml` does:
 
-To change a variable for every test, add or edit an entry in `laraveltest.Env` inside `tests/tests.go`. To let a `.env` value take effect instead of an override in `tests/tests.go` (for example, testing against a Redis cache configured in `.env`), remove that entry from `tests/tests.go`.
+| Variable | Testing default |
+| --- | --- |
+| `APP_DEBUG` | `true` |
+| `BCRYPT_ROUNDS` | `4` |
+| `BROADCAST_CONNECTION` | `discard` |
+| `CACHE_STORE` | `memory` |
+| `FEATURE_STORE` | `memory` |
+| `INERTIA_SSR` | `false` |
+| `MAIL_MAILER` | `log` |
+| `OTEL_SDK_DISABLED` | `true` |
+| `QUEUE_CONNECTION` | `sync` |
+| `SESSION_DRIVER` | `memory` |
+| `SMS_SENDER` | `log` |
+| `WORKFLOW_STORE` | `memory` |
 
-You may also create a `.env.testing` file in your project root. When `.env.testing` exists, `laraveltest.New` reads it instead of `.env`, and the overrides in `tests/tests.go` still apply on top of it.
+You may create a `.env.testing` file in your project root. When `.env.testing` exists, `laraveltest.New` reads it instead of `.env`, and its values replace the testing defaults, so it's the place to change a variable for every test (for example, testing against a Redis cache with `CACHE_STORE=redis`). Variables set in your shell replace the testing defaults too. You may also add a `laraveltest.Env` option to `tests.New` in `tests/tests.go`, which replaces the values from `.env.testing`, your shell, and the testing defaults:
+
+```go
+func New(t testing.TB, with ...laraveltest.Option) *laraveltest.Client {
+	with = append([]laraveltest.Option{
+		laraveltest.Env(map[string]string{"SEARCH_ENGINE": "database"}),
+		laraveltest.RefreshDatabase,
+	}, with...)
+
+	return laraveltest.New(t, bootstrap.Options(), with...)
+}
+```
 
 To override a variable for one test, pass `laraveltest.Env` to `tests.New`. Later `laraveltest.Env` options layer on top of earlier ones, and they configure both Laravel's settings and the settings your [services](services.md) and [packages](packages.md#testing-packages) read. For example, this test checks a page with debug mode off, as production runs:
 

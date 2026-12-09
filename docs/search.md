@@ -847,7 +847,7 @@ A [package](packages.md#what-a-package-can-add) registers a search engine the sa
 <a name="testing"></a>
 ## Testing
 
-We recommend running your tests on the `database` engine. It searches your test database, so a test can create posts and search for them without a search service. New applications set `SEARCH_ENGINE` to `database` in `tests/tests.go`:
+We recommend running your tests on the `database` engine. It searches your test database, so a test can create posts and search for them without a search service. `database` is the default engine, so if your `.env` selects another one, set `SEARCH_ENGINE` to `database` in `.env.testing` or in `tests/tests.go`:
 
 ```go
 // tests/tests.go

@@ -325,7 +325,7 @@ You may set `APP_BASE_PATH` in your server's environment or in your `.env` file.
 <a name="configuration-in-tests"></a>
 ## Configuration in tests
 
-Each test gets a configuration of its own, so changing a setting in one test never affects another. Tests read your `.env` file (or `.env.testing` when present) and apply the overrides in `tests/tests.go`. The [testing guide](testing.md#configuring-your-tests) lists the overrides new applications start with.
+Each test gets a configuration of its own, so changing a setting in one test never affects another. Tests read your `.env` file (or `.env.testing` when present), with fast, in-memory testing defaults in place of `.env` values like `CACHE_STORE` and `QUEUE_CONNECTION`. The [testing guide](testing.md#configuring-your-tests) lists the testing defaults.
 
 To change a variable for one test, pass `laraveltest.Env` to `tests.New`. It applies to both Laravel's settings and your [own settings](#your-own-settings). For example, this test checks that the welcome page shows the application's name:
 
@@ -349,4 +349,4 @@ func TestTheWelcomePageShowsTheApplicationName(t *testing.T) {
 }
 ```
 
-`laraveltest.Env` changes only the variables you name. Every other setting keeps its value from `.env` and `tests/tests.go`.
+`laraveltest.Env` changes only the variables you name. Every other setting keeps its value from `.env`, `.env.testing`, the testing defaults, and `tests/tests.go`.

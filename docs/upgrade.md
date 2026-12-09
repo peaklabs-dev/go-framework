@@ -86,6 +86,33 @@ Replace `r.OnFinish(fn)` with [`r.AfterResponse(fn)`](context.md#running-work-af
 <a name="v0-4-0-behavioral-changes"></a>
 ### Behavioral changes and optional cleanups
 
+- **Tests apply the testing defaults in place of `.env`.** `laraveltest.New` now sets `APP_DEBUG`, `BCRYPT_ROUNDS`, `BROADCAST_CONNECTION`, `CACHE_STORE`, `FEATURE_STORE`, `INERTIA_SSR`, `MAIL_MAILER`, `OTEL_SDK_DISABLED`, `QUEUE_CONNECTION`, `SESSION_DRIVER`, `SMS_SENDER`, and `WORKFLOW_STORE` to their [testing defaults](testing.md#configuring-your-tests) even when `.env` sets them, instead of only when they're unset. `.env.testing`, your shell's environment, and `laraveltest.Env` still replace them. If a test relied on one of these values from `.env` (for example, `CACHE_STORE=redis` after you removed that entry from `tests/tests.go`), move it to `.env.testing` or `laraveltest.Env`.
+- **Remove the testing defaults from `tests/tests.go` (optional).** `laraveltest.New` now applies the same values, so you may drop them from `tests.New`. Once they're gone, a value for one of these variables in `.env.testing` or your shell's environment takes effect in your tests, where the `laraveltest.Env` entries in `tests/tests.go` used to replace it:
+
+```go
+// Before
+func New(t testing.TB, with ...laraveltest.Option) *laraveltest.Client {
+	with = append([]laraveltest.Option{
+		laraveltest.Env(map[string]string{
+			"APP_ENV":   "testing",
+			"APP_DEBUG": "true",
+			// ...
+			"WORKFLOW_STORE": "memory",
+		}),
+		laraveltest.RefreshDatabase,
+	}, with...)
+
+	return laraveltest.New(t, bootstrap.Options(), with...)
+}
+
+// After
+func New(t testing.TB, with ...laraveltest.Option) *laraveltest.Client {
+	return laraveltest.New(t, bootstrap.Options(), append([]laraveltest.Option{laraveltest.RefreshDatabase}, with...)...)
+}
+```
+
+Keep any other entries you added, such as `SEARCH_ENGINE`, in a `laraveltest.Env` option.
+
 <a name="tracking-loaded-relationships"></a>
 #### Embed `model.Model` to track loaded relationships
 

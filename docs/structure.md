@@ -85,7 +85,7 @@ Most of your code lives in Go packages at the root of your application. Each pac
 
 `main.go` runs that configuration with `laravel.Run(bootstrap.Options())`. With no arguments, it serves your application, and with a command name (like `laravel migrate`), it runs that [console command](console.md).
 
-`tests/tests.go` starts from the same `Options` function, so your tests run the application you ship. Its `New` function applies your test environment overrides with `laraveltest.Env` and adds `laraveltest.RefreshDatabase`, which gives each test its own database. Your tests call `tests.New(t)`, so add test-only overrides and options there, as [Configuring your tests](testing.md#configuring-your-tests) describes.
+`tests/tests.go` starts from the same `Options` function, so your tests run the application you ship. Its `New` function adds `laraveltest.RefreshDatabase`, which gives each test its own database. Your tests call `tests.New(t)`, so add test-only overrides and options there, as [Configuring your tests](testing.md#configuring-your-tests) describes.
 
 <a name="routes-handlers-and-middleware"></a>
 ### Routes, handlers, and middleware

@@ -365,7 +365,7 @@ Never store per-request values, such as the logged-in user or a request's locale
 <a name="testing-with-services"></a>
 ## Testing with services
 
-Every test that calls `tests.New(t)` builds its own application with a fresh `*services.Services` instance created from the test's environment (`.env.testing` or `.env`, plus the overrides in `tests/tests.go` and any per-test `laraveltest.Env`). Because no test shares services with another, you have three clean ways to control external dependencies in your feature tests:
+Every test that calls `tests.New(t)` builds its own application with a fresh `*services.Services` instance created from the test's environment (`.env.testing` or `.env`, plus the testing defaults, any overrides in `tests/tests.go`, and any per-test `laraveltest.Env`). Because no test shares services with another, you have three clean ways to control external dependencies in your feature tests:
 
 1. **Supply test environment variables.** Pass `laraveltest.Env` to `tests.New` when a test needs specific settings read by `services.New`, such as `laraveltest.Env(map[string]string{"BILLING_CURRENCY": "eur"})`.
 2. **Replace a field on `services.From(client.Context())`.** Before sending requests, assign a fake implementation or a client pointed at an `httptest.Server` directly onto the test application's `Services` struct, such as `services.From(client.Context()).Geocoder = &fakeGeocoder{}`. Nothing needs to be restored when the test ends.

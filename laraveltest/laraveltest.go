@@ -12,16 +12,20 @@
 //	}
 //
 // By default, [New] reads .env.testing when present (or .env otherwise) beneath
-// the process environment, sets APP_ENV to testing, fills in fast, in-memory
-// fallbacks for unset variables, and layers any [Env] options on top. Pass
-// options such as [RefreshDatabase], [SeedOnce], [FakeDisk], [Env], [Queue],
-// or [Lottery] to customize the test application.
+// the process environment, sets APP_ENV to testing, applies fast, in-memory
+// testing defaults in place of .env values, and layers any [Env] options on
+// top. Pass options such as [RefreshDatabase], [SeedOnce], [FakeDisk], [Env],
+// [Queue], or [Lottery] to customize the test application.
 package laraveltest
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"log/slog"
 	"net/http"
+	"os"
+	"path/filepath"
 	"testing"
 
 	laravel "go.laravel.com"
@@ -62,8 +66,9 @@ func (f OptionFunc) Install(t testing.TB, options *laravel.Options) {
 // application returns an error.
 //
 // When left unset in options, New reads .env.testing (or .env) beneath the
-// process environment, sets APP_ENV to testing, fills in fast, in-memory
-// fallbacks for unset variables, applies any [Env] options in order, builds
+// process environment, sets APP_ENV to testing, applies fast, in-memory
+// testing defaults (such as CACHE_STORE=memory and QUEUE_CONNECTION=sync) in
+// place of unset or .env values, applies any [Env] options in order, builds
 // [laravel.Options.Config] from that environment, and directs logs to
 // t.Output() so failing tests include request errors. Each remaining [Option]
 // in with is then applied in order.
@@ -209,7 +214,11 @@ type envOption struct {
 // options.Config so every option and subsystem sees the final environment.
 func (envOption) Install(testing.TB, *laravel.Options) {}
 
-var testFallbacks = map[string]string{
+// testDefaults keep tests fast and away from real services, as Laravel's
+// phpunit.xml does. Values from .env.testing or the process environment
+// replace them, but values from .env don't, so a developer's .env (like
+// CACHE_STORE=redis) never reaches the tests.
+var testDefaults = map[string]string{
 	"APP_DEBUG":            "true",
 	"BCRYPT_ROUNDS":        "4",
 	"BROADCAST_CONNECTION": "discard",
@@ -232,8 +241,12 @@ func testEnv(root string) *config.Env {
 	if _, ok := env.Lookup("APP_KEY"); !ok {
 		overrides["APP_KEY"] = crypt.GenerateKey(crypt.AES256CBC)
 	}
-	for name, value := range testFallbacks {
-		if _, ok := env.Lookup(name); !ok {
+	_, err := os.Stat(filepath.Join(root, ".env.testing"))
+	readDotenv := errors.Is(err, fs.ErrNotExist)
+	for name, value := range testDefaults {
+		_, set := env.Lookup(name)
+		_, exported := os.LookupEnv(name)
+		if !set || readDotenv && !exported {
 			overrides[name] = value
 		}
 	}
