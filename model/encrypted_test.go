@@ -188,6 +188,32 @@ func TestWritesTakeThePlainValueOfAnEncryptedColumn(t *testing.T) {
 	})
 }
 
+func TestUpdateWithAFunctionEncryptsTheColumnsItChanges(t *testing.T) {
+	each(t, func(t *testing.T, conn *db.DB) {
+		conn, current := encrypting(t, conn, currentKey)
+		ctx := conn.Context(t.Context())
+		vault := Vault{Token: crypt.Encrypted[string]{Value: "ghp_secret"}, Codes: &crypt.Encrypted[[]string]{Value: []string{"7f3a", "91c2"}}}
+		if err := model.Create(ctx, &vault); err != nil {
+			t.Fatal(err)
+		}
+
+		err := model.Update(ctx, &vault, func(v *Vault) {
+			v.Codes.Value[0] = "0000"
+			v.Hook = &crypt.Encrypted[DeployHook]{Value: DeployHook{URL: "https://example.com"}}
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if vault.Codes.Value[0] != "0000" || vault.Hook == nil || vault.Token.Value != "ghp_secret" {
+			t.Errorf("after Update(func) the vault holds %v, %v, and %q", vault.Codes, vault.Hook, vault.Token.Value)
+		}
+		token, codes, hook := stored(t, conn, current, vault.ID)
+		if token != "ghp_secret" || codes == nil || *codes != `["0000","91c2"]` || hook == nil || !strings.Contains(*hook, "example.com") {
+			t.Errorf("the row decrypts to %q, %v, and %v", token, codes, hook)
+		}
+	})
+}
+
 func TestEncryptedColumnsMoveToTheCurrentKeyWhenWrittenAgain(t *testing.T) {
 	each(t, func(t *testing.T, conn *db.DB) {
 		old, _ := encrypting(t, conn, previousKey)

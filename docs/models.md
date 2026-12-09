@@ -29,6 +29,7 @@
     - [Upserts](#upserts)
     - [Replicating models](#replicating-models)
 - [Updating models](#updating-models)
+    - [Updating by setting fields](#updating-by-setting-fields)
     - [Updating only the fields a request sends](#updating-only-the-fields-a-request-sends)
     - [Saving every column](#saving-every-column)
     - [Incrementing a column](#incrementing-a-column)
@@ -1005,6 +1006,20 @@ func Update(r *web.Request) *web.Response {
 `model.Update` compares each value against the model's current field and skips the query, [`Updating` hook](#hooks), and [`Updated` event](#events) when nothing changed. If the row no longer exists, `Update` returns `*db.NotFoundError`.
 
 To update many rows in a single statement, check out [Updating many rows](#updating-many-rows).
+
+<a name="updating-by-setting-fields"></a>
+### Updating by setting fields
+
+Column names in `db.Values` are strings, so a typo or a value of the wrong type only shows up when the query runs. To have the compiler check them, pass `model.Update` a function that sets the model's fields instead. Your function receives a copy of the model, and Laravel writes the columns whose values you changed, exactly as it writes `db.Values`:
+
+```go
+err := model.Update(r, &post, func(p *models.Post) {
+	p.Title = form.Title
+	p.PublishedAt = form.PublishedAt
+})
+```
+
+The `Updating` hook still sees the model as it was, and `post` holds the stored values once the update succeeds. If your function changes nothing, `Update` skips the query, hook, and event. To write an expression such as `db.Raw("views + 1")` or a single JSON key, pass `db.Values`.
 
 <a name="updating-only-the-fields-a-request-sends"></a>
 ### Updating only the fields a request sends

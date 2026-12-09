@@ -304,29 +304,63 @@ func Save[T any](ctx context.Context, m *T) error {
 	})
 }
 
-// Update writes only the columns in values whose new value differs from m's
-// current field (plus updated_at unless values sets it), then refreshes those
-// fields on m from the database. Values may include [db.Expr] expressions,
-// which are always written:
+// Update writes the columns that change, given as values or as a function
+// that sets m's fields, then refreshes those fields on m from the database:
 //
 //	err := model.Update(ctx, &post, db.Values{"title": form.Title, "views": db.Raw("views + 1")})
 //
-// If every entry in values matches m's current fields, Update runs no query,
-// skips hooks, and dispatches no event. Update returns an error if m has a
-// zero ID, or [*db.NotFoundError] if the row no longer exists. If *T
-// implements [UpdatingHook], Updating runs before the write, and Update
-// dispatches an [Updated] event afterward.
-func Update[T any](ctx context.Context, m *T, values db.Values) error {
+//	err := model.Update(ctx, &post, func(p *models.Post) {
+//		p.Title = form.Title
+//	})
+//
+// Update writes the values that differ from m's fields, and [db.Expr]
+// expressions always. The function gets a copy of m, so the compiler checks
+// each field, and Update writes the columns whose fields it changed; it
+// discards changes to fields that aren't columns, such as loaded
+// relationships. Update also writes updated_at unless the change sets it.
+//
+// If nothing changes, Update runs no query, skips hooks, and dispatches no
+// event. Update returns an error if m has a zero ID, or [*db.NotFoundError] if
+// the row no longer exists. If *T implements [UpdatingHook], Updating runs
+// before the write and sees m's fields as they were, and Update dispatches an
+// [Updated] event afterward.
+func Update[T any, C ~map[string]any | func(*T)](ctx context.Context, m *T, change C) error {
 	s := writeSchema[T]("Update")
 	v := reflect.ValueOf(m).Elem()
 	if err := s.requireID(v, "Update"); err != nil {
 		return err
 	}
-	values = s.dirty(v, s.expand(resolveValues(values)))
+	set, ok := any(change).(func(*T))
+	if !ok {
+		values := reflect.ValueOf(change).Convert(reflect.TypeFor[db.Values]()).Interface().(db.Values)
+
+		return updateDirty(ctx, m, s.dirty(v, s.expand(resolveValues(values))))
+	}
+
+	changed := *m
+	c := reflect.ValueOf(&changed).Elem()
+	for _, f := range s.fields {
+		unshared(c, f.Index).Set(cloned(f.Value(v)))
+	}
+	set(&changed)
+
+	values := db.Values{}
+	for _, f := range s.fields {
+		if value := f.Value(c).Interface(); !reflect.DeepEqual(f.Value(v).Interface(), value) {
+			values[f.Column] = value
+		}
+	}
+
+	return updateDirty(ctx, m, s.dirty(v, values))
+}
+
+// updateDirty writes values, which change m, and updated_at, as [Update]
+// does. With no values, it writes nothing.
+func updateDirty[T any](ctx context.Context, m *T, values db.Values) error {
 	if len(values) == 0 {
 		return nil
 	}
-	values = s.touched(ctx, values)
+	values = schemaOf[T]().touched(ctx, values)
 	before := *m
 
 	return updating(ctx, m, values, true, &before)
@@ -526,6 +560,50 @@ func unshared(v reflect.Value, index []int) reflect.Value {
 	}
 
 	return v
+}
+
+// cloned returns a copy of v that shares no pointer, slice, or map with it,
+// so changing the copy in place leaves v as it was.
+func cloned(v reflect.Value) reflect.Value {
+	c := reflect.New(v.Type()).Elem()
+	switch v.Kind() {
+	case reflect.Pointer:
+		if !v.IsNil() {
+			c.Set(reflect.New(v.Type().Elem()))
+			c.Elem().Set(cloned(v.Elem()))
+		}
+	case reflect.Interface:
+		if !v.IsNil() {
+			c.Set(cloned(v.Elem()))
+		}
+	case reflect.Slice:
+		if !v.IsNil() {
+			c.Set(reflect.MakeSlice(v.Type(), v.Len(), v.Len()))
+		}
+		fallthrough
+	case reflect.Array:
+		for i := range v.Len() {
+			c.Index(i).Set(cloned(v.Index(i)))
+		}
+	case reflect.Map:
+		if !v.IsNil() {
+			c.Set(reflect.MakeMapWithSize(v.Type(), v.Len()))
+		}
+		for key, value := range v.Seq2() {
+			c.SetMapIndex(key, cloned(value))
+		}
+	case reflect.Struct:
+		c.Set(v)
+		for i := range v.NumField() {
+			if c.Field(i).CanSet() {
+				c.Field(i).Set(cloned(v.Field(i)))
+			}
+		}
+	default:
+		c.Set(v)
+	}
+
+	return c
 }
 
 // Refresh reloads m's row from the write connection in place and re-fetches any

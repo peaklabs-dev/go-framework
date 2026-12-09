@@ -191,6 +191,14 @@ func TestUpdateWritesOneKeyOfAJSONColumn(t *testing.T) {
 			t.Errorf("the update changed another member's theme to %q", untouched.Preferences.V.Theme)
 		}
 
+		// Update(func) writes the column whose value set changed.
+		if err := model.Update(ctx, &taylor, func(m *Member) { m.Preferences.V.Notifications = false }); err != nil {
+			t.Fatal(err)
+		}
+		if stored, _ := model.Fresh(ctx, &taylor); taylor.Preferences.V != (Settings{Theme: "dark"}) || stored.Preferences.V != taylor.Preferences.V {
+			t.Errorf("after Update(func), Taylor holds %+v and stores %+v, want the dark theme without notifications", taylor.Preferences.V, stored.Preferences.V)
+		}
+
 		// A query writes the key on every matching row.
 		if _, err := model.Query[Member]().Update(ctx, db.Values{"preferences->notifications": false}); err != nil {
 			t.Fatal(err)

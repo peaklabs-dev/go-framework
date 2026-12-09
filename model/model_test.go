@@ -578,6 +578,93 @@ func TestUpdateWritesOnlyTheColumnsThatChange(t *testing.T) {
 	})
 }
 
+func TestUpdateWithAFunctionWritesTheFieldsItChanges(t *testing.T) {
+	eachWithListener(t, func(t *testing.T, conn *db.DB, capture func(fn func() error) ([]string, error)) {
+		var heard []string
+		ctx := listening(conn.Context(t.Context()), &heard)
+		post := find(t, conn, "hello")
+		published := *post.PublishedAt
+		later := published.Add(time.Hour)
+
+		queries, err := capture(func() error {
+			return model.Update(ctx, &post, func(p *Post) {
+				if p == &post || *p.PublishedAt != published {
+					t.Errorf("set was given %p holding %v, want a copy of the post", p, *p.PublishedAt)
+				}
+				p.Title = "Hi"
+				p.Votes = 12
+				*p.PublishedAt = later
+			})
+		})
+		if err != nil || len(queries) != 1 {
+			t.Fatalf("Update(func) ran %v (%v), want one update", queries, err)
+		}
+		for _, column := range []string{"title", "published_at", "updated_at"} {
+			if !strings.Contains(queries[0], column) {
+				t.Errorf("the update %q doesn't write %s", queries[0], column)
+			}
+		}
+		for _, column := range []string{"votes", "slug", "body", "status", "created_at"} {
+			if strings.Contains(queries[0], column) {
+				t.Errorf("the update %q writes %s, which set didn't change", queries[0], column)
+			}
+		}
+		if post.Title != "Hi" || !post.PublishedAt.Equal(later) || post.UpdatedAt == nil {
+			t.Errorf("after Update(func) the post is %+v, want title Hi, published later, and updated_at set", post)
+		}
+		if diff := cmp.Diff([]string{"updated Hi: title Hello→Hi published_at " + published.String() + "→" + later.String()}, heard); diff != "" {
+			t.Errorf("heard (-want +got):\n%s", diff)
+		}
+		if stored := find(t, conn, "hello"); stored.Title != "Hi" || !stored.PublishedAt.Equal(later) {
+			t.Errorf("the stored post is %+v, want title Hi, published later", stored)
+		}
+
+		// Setting the values the post holds, or the same instant elsewhere,
+		// writes nothing.
+		heard = nil
+		queries, err = capture(func() error {
+			return model.Update(ctx, &post, func(p *Post) {
+				p.Title = "Hi"
+				p.PublishedAt = new(later.In(time.FixedZone("UTC-5", -5*60*60)))
+			})
+		})
+		if err != nil || len(queries) != 0 || len(heard) != 0 {
+			t.Errorf("an Update(func) that changes nothing ran %v, heard %v (%v), want nothing", queries, heard, err)
+		}
+
+		if err := model.Update(ctx, &Post{}, func(*Post) { t.Error("set ran for a post without an ID") }); err == nil {
+			t.Error("Update(func) of a post without an ID returned no error")
+		}
+	})
+}
+
+func TestUpdateWithAFunctionRunsTheUpdatingHook(t *testing.T) {
+	each(t, func(t *testing.T, conn *db.DB) {
+		ctx := conn.Context(t.Context())
+		story := Story{Title: "Laravel for Go"}
+		if err := model.Create(ctx, &story); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := model.Update(ctx, &story, func(s *Story) { s.Title = "Hooks in Go" }); err != nil || story.Slug != "hooks-in-go" {
+			t.Errorf("Update(func) left the slug %q (%v), want hooks-in-go", story.Slug, err)
+		}
+
+		// The hook sees the story as it was, so locking it succeeds, and an
+		// Update(func) that changes nothing doesn't run it.
+		if err := model.Update(ctx, &story, func(s *Story) { s.Status = "locked" }); err != nil {
+			t.Fatal(err)
+		}
+		if err := model.Update(ctx, &story, func(s *Story) { s.Status = "locked" }); err != nil {
+			t.Errorf("an Update(func) of a locked story that changes nothing returned %v", err)
+		}
+		err := model.Update(ctx, &story, func(s *Story) { s.Title = "Changed" })
+		if !errors.Is(err, errLocked) || story.Title != "Hooks in Go" {
+			t.Errorf("updating a locked story returned %v and left the title %q", err, story.Title)
+		}
+	})
+}
+
 func TestIncrementAddsInTheDatabase(t *testing.T) {
 	each(t, func(t *testing.T, conn *db.DB) {
 		ctx := conn.Context(t.Context())
