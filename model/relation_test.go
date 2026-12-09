@@ -1580,6 +1580,12 @@ func TestRelationshipMistakesPanicWithTheFix(t *testing.T) {
 			func() { _ = model.CreateRelated(conn.Context(t.Context()), &article, "comments", &Tag{}) },
 			"model: Article's comments are model_test.Comment models, but CreateRelated was given a model_test.Tag",
 		},
+		"create with join row columns through has many": {
+			func() {
+				_ = model.CreateRelatedWith(conn.Context(t.Context()), &article, "comments", &Comment{}, db.Values{"pinned": true})
+			},
+			"model: CreateRelatedWith writes a join table, but Article's comments is a has_many relationship, not belongs_to_many, morph_to_many, or morphed_by_many",
+		},
 		"create through a through relationship": {
 			func() {
 				_ = model.CreateRelated(conn.Context(t.Context()), &User{ID: 1}, "article_comments", &Comment{})
@@ -1805,6 +1811,31 @@ func TestCreateRelatedSetsTheKeysThatLinkTheModels(t *testing.T) {
 	})
 }
 
+func TestCreateRelatedWithWritesTheJoinRowColumns(t *testing.T) {
+	each(t, func(t *testing.T, conn *db.DB) {
+		ctx := conn.Context(t.Context())
+		b := related(t, conn)
+
+		laravel := Tag{Name: "laravel"}
+		if err := model.CreateRelatedWith(ctx, &b.second, "taggings", &laravel, db.Values{"pinned": true, "note": "New"}); err != nil {
+			t.Fatal(err)
+		}
+		got, err := model.Related[ArticleTag](&b.second, "taggings").Find(ctx, laravel.ID)
+		if want := tagging(laravel, Tagging{Pinned: true, Note: new("New")}); err != nil || !cmp.Equal(want, got, ignoreArticles) {
+			t.Errorf("the created tag is %+v (%v), want %+v", got, err, want)
+		}
+
+		// When the join row can't be inserted, the tag rolls back with it.
+		lost := Tag{Name: "lost"}
+		if err := model.CreateRelatedWith(ctx, &b.second, "taggings", &lost, db.Values{"missing": 1}); err == nil {
+			t.Fatal("CreateRelatedWith with a missing join column succeeded")
+		}
+		if exists, err := model.Query[Tag]().Where("name", "=", "lost").Exists(ctx); err != nil || exists {
+			t.Errorf("after a failed join row, the tag exists: %v (%v), want not", exists, err)
+		}
+	})
+}
+
 func TestJoinRowTimestampsAreSetWhenTheJoinRowDeclaresThem(t *testing.T) {
 	each(t, func(t *testing.T, conn *db.DB) {
 		ctx := conn.Context(t.Context())
@@ -1880,6 +1911,15 @@ func TestJoinRowTimestampsAreSetWhenTheJoinRowDeclaresThem(t *testing.T) {
 		}
 		if got := stampsOf(&b.guest, laravel.ID); !isNow(got.CreatedAt) || !isNow(got.UpdatedAt) {
 			t.Errorf("CreateRelated stamped %+v, want both now", got)
+		}
+
+		// A value the write is given wins over the current time.
+		pest := Tag{Name: "pest"}
+		if err := model.CreateRelatedWith(ctx, &b.guest, "stamped", &pest, db.Values{"created_at": past}); err != nil {
+			t.Fatal(err)
+		}
+		if got := stampsOf(&b.guest, pest.ID); !got.CreatedAt.Equal(past) || !isNow(got.UpdatedAt) {
+			t.Errorf("CreateRelatedWith stamped %+v, want created_at %v and updated_at now", got, past)
 		}
 
 		loaded, err := model.Related[StampedTag](&b.guest, "stamped").Find(ctx, laravel.ID)

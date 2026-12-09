@@ -872,6 +872,8 @@ if err := model.CreateRelated(r, &post, "tags", &tag); err != nil {
 }
 ```
 
+If the join row has columns of its own, such as the level at which a user holds a role, pass their values to `model.CreateRelatedWith`, as [Writing join-row columns](#writing-join-row-columns) shows.
+
 To create several related models at once, pass a slice to `model.CreateManyRelated`. Like [`model.CreateMany`](models.md#creating-many-models), it creates every model in one transaction, so if one insert fails, Laravel creates none of them:
 
 ```go
@@ -1052,19 +1054,11 @@ To change the columns of one join row without attaching or detaching anything, p
 err := model.UpdateJoinRow(r, &user, "roles", owner, db.Values{"level": "member"})
 ```
 
-To create a new role and grant it in one step, so that a failed grant doesn't leave a role behind, wrap both writes in a [transaction](database.md#transactions). Pass the transaction's `ctx` to each write:
+To create a new role and grant it in one step, pass the role and its join-row columns to `model.CreateRelatedWith`. It inserts the role and its join row in one transaction, so a failed grant doesn't leave a role behind:
 
 ```go
-err := db.Transaction(r, func(ctx context.Context) error {
-	role := models.Role{Name: "Billing"}
-	if err := model.Create(ctx, &role); err != nil {
-		return err
-	}
-
-	return model.AttachWith(ctx, &user, "roles", map[int64]db.Values{
-		role.ID: {"level": "owner"},
-	})
-})
+role := models.Role{Name: "Billing"}
+err := model.CreateRelatedWith(r, &user, "roles", &role, db.Values{"level": "owner"})
 ```
 
 The `db.Values` map may name any column of the join table. To read these columns back with the related models, and to have Laravel set the join row's `created_at` and `updated_at` columns, declare a [join row](#defining-join-row-models).

@@ -444,9 +444,7 @@ func sortedKeys[K comparable](links map[K]db.Values) []K {
 func joinOf[T any](m *T, relation, operation string) (join, error) {
 	s := schemaOf[T]()
 	r := s.relation(relation)
-	if !r.kind.joined() {
-		panic(fmt.Sprintf("model: %s writes a join table, but %s's %s is a %s relationship, not belongs_to_many, morph_to_many, or morphed_by_many", operation, s.name, relation, r.kind))
-	}
+	r.requireJoin(s, operation)
 	v := reflect.ValueOf(m).Elem()
 	if err := s.requireID(v, operation); err != nil {
 		return join{}, err
@@ -460,4 +458,11 @@ func joinOf[T any](m *T, relation, operation string) (join, error) {
 	}
 
 	return j, nil
+}
+
+// requireJoin panics when r, a relationship of s, has no join table.
+func (r *relation) requireJoin(s *schema, operation string) {
+	if !r.kind.joined() {
+		panic(fmt.Sprintf("model: %s writes a join table, but %s's %s is a %s relationship, not belongs_to_many, morph_to_many, or morphed_by_many", operation, s.name, r.name, r.kind))
+	}
 }

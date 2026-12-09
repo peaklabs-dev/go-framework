@@ -1358,7 +1358,7 @@ Hooks and events run only for writes that operate on model instances. Bulk query
 
 | Write | Hook | Event |
 | --- | --- | --- |
-| `model.Create`, `model.CreateMany`, `model.CreateRelated`, and `model.CreateManyRelated` | `Creating` | `Created` |
+| `model.Create`, `model.CreateMany`, `model.CreateRelated`, `model.CreateRelatedWith`, and `model.CreateManyRelated` | `Creating` | `Created` |
 | `model.FirstOrCreate` | `Creating` on insert | `Created` on insert |
 | `model.UpdateOrCreate` | `Creating` on insert, `Updating` on update | `Created` on insert, `Updated` on update |
 | `model.Update`, `model.Save`, `model.Increment`, and `model.Decrement` | `Updating` | `Updated` |
