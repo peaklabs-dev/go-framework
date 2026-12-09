@@ -2,10 +2,11 @@
 // requests can read a cached result instead of repeating slow work.
 //
 // A [Cache] wraps any [Store], including [MemoryStore], [DatabaseStore],
-// [FailoverStore], [DiscardStore], and the redis package's CacheStore.
-// Package-level functions such as [Get], [Put], [Remember], [Flexible], and
-// [Lock] operate on the default cache of the application attached to ctx, so
-// HTTP handlers, jobs, commands, and tests use the same API:
+// [FileStore], [FailoverStore], [DiscardStore], and the redis package's
+// CacheStore. Package-level functions such as [Get], [Put], [Remember],
+// [Flexible], and [Lock] operate on the default cache of the application
+// attached to ctx, so HTTP handlers, jobs, commands, and tests use the same
+// API:
 //
 //	users, err := cache.Remember(r, "users:count", 10*time.Minute, func(ctx context.Context) (int, error) {
 //		return db.Table("users").Count(ctx)
@@ -32,9 +33,9 @@ import (
 
 // Store is the low-level backend interface for storing raw cached bytes and
 // distributed locks. Built-in implementations include [MemoryStore],
-// [DatabaseStore], [FailoverStore], [DiscardStore], and the redis package's
-// CacheStore. [Cache] layers key prefixes, JSON encoding, atomic counters, and
-// request memoization on top of a Store.
+// [DatabaseStore], [FileStore], [FailoverStore], [DiscardStore], and the
+// redis package's CacheStore. [Cache] layers key prefixes, JSON encoding,
+// atomic counters, and request memoization on top of a Store.
 //
 // Implementations must treat expired entries as absent: Get returns nil, and
 // CompareAndSwap treats the key as missing.

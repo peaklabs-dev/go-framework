@@ -441,10 +441,10 @@ func (r *Registrar) Schedule(define func(ctx context.Context, s *schedule.Schedu
 
 // CacheStore registers a named [cache.Store] that CACHE_STORE or
 // CACHE_FAILOVER_STORES can select. Built-in store names (memory, database,
-// redis, failover, and discard) are reserved and cause [New] to return an
-// error.
+// file, redis, failover, and discard) are reserved and cause [New] to return
+// an error.
 func (r *Registrar) CacheStore(name string, store cache.Store) {
-	r.cacheStores = addStore(r, "cache", r.cacheStores, name, store, "memory", "database", "redis", "failover", "discard")
+	r.cacheStores = addStore(r, "cache", r.cacheStores, name, store, "memory", "database", "file", "redis", "failover", "discard")
 }
 
 // SessionStore registers a named [session.Store] that SESSION_DRIVER can

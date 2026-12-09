@@ -31,8 +31,8 @@ import (
 	"go.laravel.com/web"
 )
 
-// each runs test on a memory store, and on a database store on SQLite, and
-// on PostgreSQL and MySQL when LARAVEL_TEST_POSTGRES_URL and
+// each runs test on a memory store, a file store, and a database store on
+// SQLite, and on PostgreSQL and MySQL when LARAVEL_TEST_POSTGRES_URL and
 // LARAVEL_TEST_MYSQL_URL are set, and on a Redis store when
 // LARAVEL_TEST_REDIS_URL is set. expire makes every value and lock expire,
 // as time passing would.
@@ -42,6 +42,12 @@ func each(t *testing.T, test func(t *testing.T, c *cache.Cache, expire func())) 
 	t.Run("memory", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			test(t, cache.New(cache.NewMemoryStore(), "app_"), func() { time.Sleep(time.Hour) })
+		})
+	})
+
+	t.Run("file", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			test(t, cache.New(cache.NewFileStore(t.TempDir()), "app_"), func() { time.Sleep(time.Hour) })
 		})
 	})
 

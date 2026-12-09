@@ -828,7 +828,7 @@ func TestNamedReachesAnotherCacheStoreBesideTheDefault(t *testing.T) {
 		}
 
 		defer func() {
-			want := `laravel: cache.Use is given "memcached", which isn't a cache store: use memory, database, redis, failover, or discard`
+			want := `laravel: cache.Use is given "memcached", which isn't a cache store: use memory, database, file, redis, failover, or discard`
 			if message, _ := recover().(string); !strings.HasPrefix(message, want) {
 				t.Errorf("Use(memcached) panicked with %q, want %q", message, want)
 			}
@@ -991,7 +991,7 @@ func TestAnUnknownCacheStoreStopsTheApplication(t *testing.T) {
 		failover []string
 		want     string
 	}{
-		{"memcached", nil, `laravel: CACHE_STORE is set to "memcached", which isn't a cache store: use memory, database, redis, failover, or discard, or set Options.Cache to a store of your own`},
+		{"memcached", nil, `laravel: CACHE_STORE is set to "memcached", which isn't a cache store: use memory, database, file, redis, failover, or discard, or set Options.Cache to a store of your own`},
 		{"failover", []string{"memory", "memcached"}, `laravel: CACHE_FAILOVER_STORES lists "memcached", which isn't a cache store`},
 		{"failover", []string{"failover"}, `laravel: CACHE_FAILOVER_STORES lists "failover", which isn't a cache store`},
 		{"failover", []string{"database", "memory"}, `laravel: CACHE_FAILOVER_STORES lists database, but the application has no database`},

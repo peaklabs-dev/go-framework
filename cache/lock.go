@@ -28,8 +28,9 @@ func (c *Cache) RestoreLock(name, owner string) *AtomicLock {
 
 // AtomicLock coordinates mutually exclusive access to a named resource using a
 // [Cache] store. Locks on [DatabaseStore] and Redis stores are shared across
-// processes, [MemoryStore] locks apply within a single process, and
-// [DiscardStore] locks do not block callers.
+// processes, [FileStore] locks are shared by the processes on one server,
+// [MemoryStore] locks apply within a single process, and [DiscardStore] locks
+// do not block callers.
 type AtomicLock struct {
 	cache *Cache
 	name  string

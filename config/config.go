@@ -66,8 +66,9 @@ type Config struct {
 // Cache holds the cache configuration.
 type Cache struct {
 	// Store names the default cache store, read from CACHE_STORE. Built-in
-	// stores are memory, database, redis, failover, and discard, and packages
-	// may register additional stores.
+	// stores are memory, database, file, redis, failover, and discard, and
+	// packages may register additional stores. The file store keeps its
+	// files in storage/framework/cache/data beneath [App.BasePath].
 	Store string
 	// Connection names the database connection in [Database.Connections] for
 	// the database cache store, read from DB_CACHE_CONNECTION. When empty, the

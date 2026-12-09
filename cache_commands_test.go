@@ -1,6 +1,8 @@
 package laravel
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -56,6 +58,24 @@ func TestCacheClearEmptiesTheStoreItIsGiven(t *testing.T) {
 
 	if _, _, err := runCommand(t, app, "cache:clear", "nowhere"); err == nil || !strings.Contains(err.Error(), `"nowhere", which isn't a cache store`) {
 		t.Errorf("cache:clear nowhere returned %v, want an error that the store doesn't exist", err)
+	}
+}
+
+func TestTheFileCacheStoreKeepsValuesInStorage(t *testing.T) {
+	app := databaseCacheApplication(t)
+	ctx := app.Context(t.Context())
+	if err := cache.Use("file").Put(ctx, "report", "monthly", time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join("storage", "framework", "cache", "data", ".lock")); err != nil {
+		t.Errorf("the file store didn't write to storage/framework/cache/data: %v", err)
+	}
+
+	if _, _, err := runCommand(t, app, "cache:clear", "file"); err != nil {
+		t.Fatal(err)
+	}
+	if has, err := cache.Use("file").Has(ctx, "report"); has || err != nil {
+		t.Errorf("cache:clear file kept the file store's value (%v)", err)
 	}
 }
 

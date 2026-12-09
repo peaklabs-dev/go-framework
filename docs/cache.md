@@ -3,6 +3,7 @@
 - [Introduction](#introduction)
 - [Configuration](#configuration)
     - [The database store](#the-database-store)
+    - [The file store](#the-file-store)
     - [The Redis store](#the-redis-store)
     - [The failover store](#the-failover-store)
     - [Using several stores](#using-several-stores)
@@ -68,6 +69,7 @@ The `CACHE_STORE` environment variable selects the default store that the `cache
 | --- | --- |
 | `memory` | In each process's memory, for as long as the process runs. Laravel uses it when `CACHE_STORE` isn't set. |
 | `database` | In a shared [database](database.md) table, as [the database store](#the-database-store) describes. |
+| `file` | In files on the server's disk, as [the file store](#the-file-store) describes. |
 | `redis` | On a shared [Redis](redis.md) server, as [the Redis store](#the-redis-store) describes. |
 | `failover` | In the first of several stores that works, as [the failover store](#the-failover-store) describes. |
 | `discard` | Nowhere. Every read misses, which turns caching off. |
@@ -110,6 +112,19 @@ laravel cache:prune database
 
 > [!NOTE]
 > Inside a [database transaction](database.md#transactions) on the store's database, cache writes join the transaction and roll back if the transaction fails. To keep cache writes independent of your transactions, keep the cache on another database with `DB_CACHE_CONNECTION`. [Locks](#atomic-locks) don't join your transactions, so other requests see a lock as soon as you take it, and a rollback doesn't release it. On SQLite, which allows only one write at a time, locks do join the transaction, because a lock taken outside would wait for the transaction to end.
+
+<a name="the-file-store"></a>
+### The file store
+
+The `file` store keeps each cached value in a file beneath `storage/framework/cache/data`, so values survive a restart without a database or Redis server:
+
+```ini
+CACHE_STORE=file
+```
+
+Every process on the server shares the store's values, counters, and [locks](#atomic-locks), but other servers don't see them, so use the `database` or `redis` store once your application runs on more than one server. Expired files are deleted when they're read, and `laravel cache:prune file` deletes the rest. Flushing the store deletes its values but keeps its locks.
+
+To keep the files somewhere else, register `cache.NewFileStore(dir)` as a [store of your own](#cache-stores-of-your-own).
 
 <a name="the-redis-store"></a>
 ### The Redis store
@@ -316,7 +331,7 @@ Every `cache.Memo()` in one request shares the same memo, so a middleware and a 
 <a name="atomic-locks"></a>
 ## Atomic locks
 
-Atomic locks let you coordinate work so only one process runs a critical section at a time, like generating an expensive report that several users request at once. Locks on the `database` and `redis` stores are shared by every process and server. Locks on the `memory` store only coordinate within a single process, and the `discard` store doesn't enforce locks.
+Atomic locks let you coordinate work so only one process runs a critical section at a time, like generating an expensive report that several users request at once. Locks on the `database` and `redis` stores are shared by every process and server, and locks on the `file` store by every process on one server. Locks on the `memory` store only coordinate within a single process, and the `discard` store doesn't enforce locks.
 
 <a name="managing-locks"></a>
 ### Managing locks

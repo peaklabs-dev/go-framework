@@ -72,6 +72,8 @@ func (s cacheStores) open(name, setting string) (cache.Store, error) {
 		return nil, fmt.Errorf("laravel: %s database, but the application has no database: set DATABASE_URL", setting)
 	case name == "database":
 		return cache.NewDatabaseStore(s.conn, s.cfg.Cache.Table, s.lockConn, s.cfg.Cache.LockTable), nil
+	case name == "file":
+		return cache.NewFileStore(s.cfg.App.StoragePath("framework", "cache", "data")), nil
 	case name == "redis":
 		values, valuesErr := s.redis.Client(s.cfg.Cache.RedisConnection)
 		locks, locksErr := s.redis.Client(s.cfg.Cache.RedisLockConnection)
@@ -115,5 +117,5 @@ func (s cacheStores) failover(setting string) (cache.Store, error) {
 }
 
 func (s cacheStores) unknown(name, setting string) error {
-	return fmt.Errorf("laravel: %s %q, which isn't a cache store: use %s, or set Options.Cache to a store of your own", setting, name, storeNames([]string{"memory", "database", "redis", "failover", "discard"}, s.packages))
+	return fmt.Errorf("laravel: %s %q, which isn't a cache store: use %s, or set Options.Cache to a store of your own", setting, name, storeNames([]string{"memory", "database", "file", "redis", "failover", "discard"}, s.packages))
 }
