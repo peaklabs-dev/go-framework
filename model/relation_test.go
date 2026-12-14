@@ -1419,6 +1419,58 @@ func TestAttachMissingAcceptsModelsAndMatchesThemByID(t *testing.T) {
 	})
 }
 
+func TestDetachAllDeletesOnlyTheJoinRowsItsRelationshipHolds(t *testing.T) {
+	each(t, func(t *testing.T, conn *db.DB) {
+		ctx := conn.Context(t.Context())
+		b := related(t, conn)
+		tags := func(article *Article, relation string) []string {
+			t.Helper()
+			names, err := model.Related[Tag](article, relation).OrderBy("name").Pluck[string](ctx, "name")
+			if err != nil {
+				t.Fatal(err)
+			}
+			return names
+		}
+
+		// The pinned tags hold only Hello's rust row, so go stays linked.
+		if _, err := db.Table("article_tag").On(conn).Where("tag_id", "=", b.rust.ID).Update(ctx, db.Values{"pinned": true}); err != nil {
+			t.Fatal(err)
+		}
+		if removed, err := model.DetachAll[Tag](ctx, &b.hello, "pinned_tags"); err != nil || removed != 1 {
+			t.Errorf("DetachAll of the pinned tags deleted %d join rows (%v), want 1", removed, err)
+		}
+		if diff := cmp.Diff([]string{"go"}, tags(&b.hello, "tags")); diff != "" {
+			t.Errorf("after detaching the pinned tags, Hello's tags differ (-want +got):\n%s", diff)
+		}
+
+		if removed, err := model.DetachAll[Tag](ctx, &b.hello, "tags"); err != nil || removed != 1 {
+			t.Errorf("DetachAll deleted %d join rows (%v), want 1", removed, err)
+		}
+		if got := tags(&b.hello, "tags"); len(got) != 0 {
+			t.Errorf("after DetachAll, Hello's tags are %v, want none", got)
+		}
+		if removed, err := model.DetachAll[Tag](ctx, &b.hello, "tags"); err != nil || removed != 0 {
+			t.Errorf("a second DetachAll deleted %d join rows (%v), want 0", removed, err)
+		}
+		// Another article's join rows, another relationship's join rows, and
+		// the tags themselves stay.
+		if diff := cmp.Diff([]string{"go"}, tags(&b.guest, "tags")); diff != "" {
+			t.Errorf("after DetachAll, Guest's tags differ (-want +got):\n%s", diff)
+		}
+		if diff := cmp.Diff([]string{"php"}, tags(&b.hello, "labels")); diff != "" {
+			t.Errorf("after DetachAll, Hello's labels differ (-want +got):\n%s", diff)
+		}
+		if count, err := model.Query[Tag]().Count(ctx); err != nil || count != 3 {
+			t.Errorf("after DetachAll, %d tags exist (%v), want 3", count, err)
+		}
+
+		unsaved := Article{Title: "Unsaved"}
+		if _, err := model.DetachAll[Tag](ctx, &unsaved, "tags"); err == nil || !strings.Contains(err.Error(), "model.Create") {
+			t.Errorf("DetachAll from an article without an ID returned %v, want an error that says to create it", err)
+		}
+	})
+}
+
 func TestJoinRowWritesSetTheirColumns(t *testing.T) {
 	each(t, func(t *testing.T, conn *db.DB) {
 		ctx := conn.Context(t.Context())
@@ -1875,6 +1927,18 @@ func TestRelationshipMistakesPanicWithTheFix(t *testing.T) {
 		"attach to has many": {
 			func() { _ = model.AttachTo(conn.Context(t.Context()), &article, "comments", 1) },
 			"model: AttachTo writes a join table, but Article's comments is a has_many relationship, not belongs_to_many, morph_to_many, or morphed_by_many",
+		},
+		"detach all from has many": {
+			func() { _, _ = model.DetachAll[Comment](conn.Context(t.Context()), &article, "comments") },
+			"model: DetachAll writes a join table, but Article's comments is a has_many relationship, not belongs_to_many, morph_to_many, or morphed_by_many",
+		},
+		"detach all with several relationships": {
+			func() { _, _ = model.DetachAll[Tag](conn.Context(t.Context()), &article) },
+			"model: Article has multiple relationships for model_test.Tag: pass one of tags, labels, taggings, stamped, pinned_tags to model.DetachAll",
+		},
+		"detach all of another model": {
+			func() { _, _ = model.DetachAll[Comment](conn.Context(t.Context()), &article, "tags") },
+			"model: Article's tags are model_test.Tag models, but DetachAll was given model_test.Comment",
 		},
 		"join row in a model query": {
 			func() { model.Query[ArticleTag]() },

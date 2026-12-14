@@ -97,8 +97,8 @@ func UpdateJoinRow[T, K any](ctx context.Context, m *T, key K, values db.Values,
 }
 
 // Detach removes the links to persisted models and returns the number of
-// deleted join rows. It infers the relationship like [Attach]. To detach
-// every linked record, call [Sync] with an empty slice.
+// deleted join rows. It infers the relationship like [Attach]. With no
+// models it deletes nothing; to remove every link, call [DetachAll].
 func Detach[T, R any](ctx context.Context, m *T, related ...R) (int64, error) {
 	return detach(ctx, m, "Detach", related)
 }
@@ -107,6 +107,34 @@ func Detach[T, R any](ctx context.Context, m *T, related ...R) (int64, error) {
 // the named relationship and returns the number of deleted join rows.
 func DetachFrom[T, K any](ctx context.Context, m *T, relation string, keys ...K) (int64, error) {
 	return detach(ctx, m, "DetachFrom", keys, relation)
+}
+
+// DetachAll removes every link from m to models of type R and returns the
+// number of deleted join rows. The related models stay. Pass the relationship
+// name last when several relationships hold R:
+//
+//	removed, err := model.DetachAll[Tag](ctx, &post)
+//	removed, err := model.DetachAll[Role](ctx, &user, "admin_roles")
+//
+// Through a relationship with a scope, DetachAll removes only the links to
+// the models the scope keeps.
+func DetachAll[R, T any](ctx context.Context, m *T, name ...string) (int64, error) {
+	if len(name) == 1 {
+		s, related := schemaOf[T](), schemaOf[R]()
+		if r := s.relation(name[0]); r.kind.joined() && schemaFor(r.related).model != related.model {
+			panic(fmt.Sprintf("model: %s's %s are %s models, but DetachAll was given %s", s.name, r.name, r.related, related.typ))
+		}
+	}
+	join, err := joinOf[R](m, "DetachAll", name...)
+	if err != nil {
+		return 0, err
+	}
+	rows, err := join.held(ctx)
+	if err != nil {
+		return 0, err
+	}
+
+	return rows.Delete(ctx)
 }
 
 func detach[T, K any](ctx context.Context, m *T, operation string, keys []K, name ...string) (int64, error) {
@@ -142,8 +170,8 @@ type Changes[K any] struct {
 //
 //	changes, err := model.Sync(ctx, &post, "tags", form.TagIDs)
 //
-// Pass an empty slice to detach all linked records. Use [SyncWith] to set
-// extra join table columns on attached and kept rows.
+// An empty slice detaches every linked record, as [DetachAll] does. Use
+// [SyncWith] to set extra join table columns on attached and kept rows.
 func Sync[T, K any](ctx context.Context, m *T, relation string, keys []K) (Changes[K], error) {
 	return relink(ctx, m, relation, "Sync", syncing(keys, nil, true), nil)
 }

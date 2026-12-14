@@ -428,7 +428,7 @@ err := model.AttachWith(r, &user, map[int64]db.Values{
 }, "admin_roles")
 ```
 
-When you [sync join rows](#attaching-and-syncing-join-rows) through a filtered `belongs_to_many` relationship, `model.Detach`, `Sync`, `Toggle`, and `UpdateJoinRow` change only the join rows of the roles that the scope keeps. So this call replaces the user's admin roles and leaves their other roles alone:
+When you [sync join rows](#attaching-and-syncing-join-rows) through a filtered `belongs_to_many` relationship, `model.Detach`, `DetachAll`, `Sync`, `Toggle`, and `UpdateJoinRow` change only the join rows of the roles that the scope keeps. So this call replaces the user's admin roles and leaves their other roles alone:
 
 ```go
 _, err := model.Sync(r, &user, "admin_roles", form.RoleIDs)
@@ -1047,7 +1047,21 @@ changes, err := model.AttachMissingTo(r, &post, "tags", ids...)
 removed, err := model.DetachFrom(r, &post, "tags", tag.ID)
 ```
 
-When a form sends the complete set of related models that a model should have (like the tags picked when the author edits a post), use `model.Sync`. It attaches the IDs that aren't linked yet and detaches the linked IDs that aren't in the list, in a transaction. To detach every tag, sync an empty list:
+`Detach` with no models deletes nothing, so an empty list never unlinks everything by accident. To remove every link, use `model.DetachAll` with the related type. It deletes only the join rows, so the tags themselves stay. For example, this code unlinks a post's tags and deletes the post in one transaction:
+
+```go
+err := db.Transaction(r, func(ctx context.Context) error {
+	if _, err := model.DetachAll[models.Tag](ctx, &post); err != nil {
+		return err
+	}
+
+	return model.Delete(ctx, &post)
+})
+```
+
+If several relationships hold tags, pass the name last, as in `model.DetachAll[models.Tag](r, &post, "tags")`.
+
+When a form sends the complete set of related models that a model should have (like the tags picked when the author edits a post), use `model.Sync`. It attaches the IDs that aren't linked yet and detaches the linked IDs that aren't in the list, in a transaction:
 
 ```go
 type PostTags struct {
@@ -1644,7 +1658,7 @@ type Tag struct {
 
 By default, the join table's name is `name` made plural, so `taggable` becomes `taggables`. The tag's column is the tag model's name in snake case followed by `_id`, so `Tag` reads `tag_id`. If your table or column has another name, set `table`, and set `related_column` on `morph_to_many` or `parent_column` on `morphed_by_many`. Each side of these relationships names its model types in its field, so they need no interface and no entry in `Morphs`.
 
-These relationships work as [`belongs_to_many`](#belongs-to-many) relationships do, including an element type that [holds the join row](#defining-join-row-models). They read only the join rows that hold the model's morph name. `model.Attach`, `Detach`, `Sync`, `Toggle`, `UpdateJoinRow`, and `CreateRelated` write the `taggable_type` column for you, so syncing a post's tags never touches a video's tags:
+These relationships work as [`belongs_to_many`](#belongs-to-many) relationships do, including an element type that [holds the join row](#defining-join-row-models). They read only the join rows that hold the model's morph name. `model.Attach`, `Detach`, `DetachAll`, `Sync`, `Toggle`, `UpdateJoinRow`, and `CreateRelated` write the `taggable_type` column for you, so syncing a post's tags never touches a video's tags:
 
 ```go
 if _, err := model.Sync(r, &post, "tags", form.TagIDs); err != nil {

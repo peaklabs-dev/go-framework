@@ -481,6 +481,53 @@ func TestPolymorphicWritesSetTheTypeColumn(t *testing.T) {
 	})
 }
 
+func TestDetachAllDeletesOnlyItsOwnTypesJoinRows(t *testing.T) {
+	each(t, func(t *testing.T, conn *db.DB) {
+		conn, b := morphed(t, conn)
+		ctx := conn.Context(t.Context())
+		joinRows := func() []string {
+			t.Helper()
+			type topicableRow struct {
+				TopicID       int64
+				TopicableType string
+				TopicableID   int64
+			}
+			rows, err := db.Table("topicables").On(conn).OrderBy("topicable_type").OrderBy("topicable_id").OrderBy("topic_id").Get[topicableRow](ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, row := range rows {
+				got = append(got, fmt.Sprintf("%s %d: %d", row.TopicableType, row.TopicableID, row.TopicID))
+			}
+			return got
+		}
+
+		// The clip and Intro share an ID, so only the type column keeps
+		// Intro's rows. The clip has one relationship that holds topics.
+		if removed, err := model.DetachAll[Topic](ctx, &b.clip); err != nil || removed != 1 {
+			t.Errorf("DetachAll deleted %d of the clip's join rows (%v), want 1", removed, err)
+		}
+		want := []string{
+			fmt.Sprintf("episode %d: %d", b.intro.ID, b.golang.ID),
+			fmt.Sprintf("episode %d: %d", b.intro.ID, b.rust.ID),
+		}
+		if got := joinRows(); !slices.Equal(got, want) {
+			t.Errorf("after DetachAll of the clip's topics, the join rows are %v, want %v", got, want)
+		}
+
+		if removed, err := model.DetachAll[Episode](ctx, &b.rust); err != nil || removed != 1 {
+			t.Errorf("DetachAll deleted %d of rust's episode join rows (%v), want 1", removed, err)
+		}
+		if got := joinRows(); !slices.Equal(got, want[:1]) {
+			t.Errorf("after DetachAll of rust's episodes, the join rows are %v, want %v", got, want[:1])
+		}
+		if count, err := model.Query[Topic]().Count(ctx); err != nil || count != 2 {
+			t.Errorf("after DetachAll, %d topics exist (%v), want 2", count, err)
+		}
+	})
+}
+
 func TestFindMorphFindsTheModelATypeAndKeyName(t *testing.T) {
 	each(t, func(t *testing.T, conn *db.DB) {
 		conn, b := morphed(t, conn)
