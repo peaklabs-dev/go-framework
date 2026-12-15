@@ -527,6 +527,16 @@ func (b *Builder[T]) When(condition bool, fn func(*Builder[T]) *Builder[T]) *Bui
 	return fn(b)
 }
 
+// A Scope is a reusable query function, applied with [Builder.Scope]. A scope
+// that takes parameters returns one:
+//
+//	func By(userID int64) model.Scope[Post] {
+//		return func(q *model.Builder[Post]) *model.Builder[Post] {
+//			return q.WhereEq("user_id", userID)
+//		}
+//	}
+type Scope[T any] func(*Builder[T]) *Builder[T]
+
 // Scope applies a reusable query function to the builder and wraps any WHERE
 // conditions it adds in parentheses so an OrWhere inside the scope cannot
 // widen outer conditions:
@@ -536,7 +546,7 @@ func (b *Builder[T]) When(condition bool, fn func(*Builder[T]) *Builder[T]) *Bui
 //	}
 //
 //	posts, err := model.Query[Post]().Scope(Popular).Get(ctx)
-func (b *Builder[T]) Scope(scope func(*Builder[T]) *Builder[T]) *Builder[T] {
+func (b *Builder[T]) Scope(scope Scope[T]) *Builder[T] {
 	var scoped *Builder[T]
 	q := b.query.Scope(func(q *db.Query) *db.Query {
 		scoped = scope(b.with(q))

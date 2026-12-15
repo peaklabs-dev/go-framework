@@ -569,14 +569,21 @@ posts, err := model.Query[models.Post]().
 	Get(r)
 ```
 
-For parameterized scopes, return a scope function:
+For parameterized scopes, return a `model.Scope`:
 
 ```go
-func By(userID int64) func(*model.Builder[Post]) *model.Builder[Post] {
+func By(userID int64) model.Scope[Post] {
 	return func(q *model.Builder[Post]) *model.Builder[Post] {
 		return q.WhereEq("user_id", userID)
 	}
 }
+```
+
+```go
+posts, err := model.Query[models.Post]().
+	Scope(models.Published).
+	Scope(models.By(user.ID)).
+	Get(r)
 ```
 
 Use [`WhereContainsIf`](queries.md#conditional-clauses) to search titles only when the visitor enters a search term. Laravel treats `%` and `_` as ordinary characters. To apply several clauses together, use `When`:

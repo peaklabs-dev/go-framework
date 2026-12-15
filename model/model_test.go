@@ -1673,6 +1673,25 @@ func TestAScopesConditionsStayInParentheses(t *testing.T) {
 	})
 }
 
+func TestAScopeWithAParameterIsAScopeOfItsModel(t *testing.T) {
+	each(t, func(t *testing.T, conn *db.DB) {
+		ctx := conn.Context(t.Context())
+		votesOver := func(votes int) model.Scope[Post] {
+			return func(q *model.Builder[Post]) *model.Builder[Post] {
+				return q.Where("votes", ">", votes)
+			}
+		}
+
+		posts, err := model.Query[Post]().Scope(Published).Scope(votesOver(50)).Get(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if diff := cmp.Diff([]string{"Popular"}, titles(posts)); diff != "" {
+			t.Errorf("published posts with over 50 votes differ (-want +got):\n%s", diff)
+		}
+	})
+}
+
 func TestModelWhereComparisonShorthands(t *testing.T) {
 	each(t, func(t *testing.T, conn *db.DB) {
 		ctx := conn.Context(t.Context())
